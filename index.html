@@ -215,6 +215,12 @@
     }
     .select option{background:#151915;color:white}
     .input:focus,.select:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(141,160,136,.12)}
+    .textarea{
+      display:block;width:100%;min-height:104px;border-radius:15px;border:1px solid var(--line);
+      background:rgba(255,255,255,.035);color:var(--white);padding:14px 16px;outline:none;
+      font:inherit;line-height:1.5;resize:vertical
+    }
+    .textarea:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(141,160,136,.12)}
     .chips{display:flex;flex-wrap:wrap;gap:10px}
     .chip{position:relative}
     .chip input{position:absolute;opacity:0;pointer-events:none}
@@ -440,30 +446,15 @@
               <h3>O seu contexto</h3>
 
               <div class="field" id="fieldMotivo">
-                <label class="field-label" for="motivo">Motivo da venda</label>
-                <select class="select" id="motivo" name="motivo">
-                  <option value="">Escolha uma opção</option>
-                  <option>Vou mudar de casa</option>
-                  <option>Recebi uma herança</option>
-                  <option>Quero rentabilizar o investimento</option>
-                  <option>Mudança de vida (trabalho, separação, família)</option>
-                  <option>Vou emigrar</option>
-                  <option>Outro</option>
-                </select>
-                <div class="error-message">Escolha o motivo da venda.</div>
+                <label class="field-label" for="motivo">Qual é o motivo da venda?</label>
+                <textarea class="textarea" id="motivo" name="motivo" maxlength="500" rows="3" required placeholder="Escreva por palavras suas"></textarea>
+                <div class="error-message">Escreva em poucas palavras o motivo da venda.</div>
               </div>
 
               <div class="field" id="fieldPrazo">
                 <label class="field-label" for="prazo">Em que prazo pretende vender?</label>
-                <select class="select" id="prazo" name="prazo">
-                  <option value="">Escolha uma opção</option>
-                  <option>O mais rápido possível</option>
-                  <option>Até 3 meses</option>
-                  <option>3 a 6 meses</option>
-                  <option>Mais de 6 meses</option>
-                  <option>Estou só a explorar a ideia</option>
-                </select>
-                <div class="error-message">Escolha um prazo.</div>
+                <input class="input" type="text" id="prazo" name="prazo" maxlength="120" required autocomplete="off" placeholder="Escreva por palavras suas">
+                <div class="error-message">Escreva em que prazo pretende vender.</div>
               </div>
 
               <div class="field" id="fieldMercado">
@@ -562,6 +553,53 @@
       'Certificado energético'
     ];
 
+    function semAcentos(v){
+      return (v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+    }
+
+    /* Barra apenas respostas vazias de conteúdo: ".", "...", "aaaa", "123". */
+    function motivoValido(v){
+      const letras = semAcentos(v).replace(/[^a-z]/g,'');
+      return letras.length >= 4 && new Set(letras).size >= 3;
+    }
+    function prazoValido(v){
+      const t = semAcentos(v).replace(/[^a-z0-9]/g,'');
+      return /\d/.test(t) || (t.length >= 2 && new Set(t).size >= 2);
+    }
+
+    /* Interpreta o texto livre só para o cálculo do diagnóstico.
+       O webhook recebe sempre o texto tal como foi escrito. */
+    function categoriaMotivo(v){
+      const t = semAcentos(v);
+      if(/divorc|separa/.test(t)) return 'Mudança de vida (trabalho, separação, família)';
+      if(/heran|herd|partilha|falec|inventario/.test(t)) return 'Recebi uma herança';
+      if(/emigr|estrangeiro|outro pais|sair do pais|(ir|vou|mudar|viver) (para|em) (a |o )?(franca|suica|luxemburgo|alemanha|inglaterra|espanha|brasil|angola|belgica|holanda|canada)/.test(t)) return 'Vou emigrar';
+      if(/trabalho|emprego|familia|filh|saude|reform|idade/.test(t)) return 'Mudança de vida (trabalho, separação, família)';
+      if(/invest|rentab|lucro|mais valia|arrend|alug/.test(t)) return 'Quero rentabilizar o investimento';
+      if(/mudar|mudanca|trocar|troca|outra casa|casa maior|casa menor|casa mais|comprar|escadas|espaco|pequen/.test(t)) return 'Vou mudar de casa';
+      return 'Outro';
+    }
+    function categoriaPrazo(v){
+      const t = semAcentos(v)
+        .replace(/\bmeio ano\b/g,'6 meses')
+        .replace(/\bum\b|\buma\b/g,'1').replace(/\bdois\b|\bduas\b/g,'2').replace(/\btres\b/g,'3')
+        .replace(/\bquatro\b/g,'4').replace(/\bcinco\b/g,'5').replace(/\bseis\b/g,'6')
+        .replace(/\bdoze\b/g,'12');
+      if(/explorar|curios|so (quero )?saber|saber o valor|sem ideia|nao (quero|penso|pretendo) vender/.test(t)) return 'Estou só a explorar a ideia';
+      const m = [...t.matchAll(/(\d+)(?:\s*(?:a|e|ou|ate|-|\/)\s*(\d+))?\s*(dia|semana|mes|ano)/g)].pop();
+      if(m){
+        const n = Number(m[2]||m[1]);
+        const meses = m[3]==='dia' ? n/30 : m[3]==='semana' ? n/4.3 : m[3]==='ano' ? n*12 : n;
+        if(/mais de|acima de|depois de/.test(t) && meses >= 6) return 'Mais de 6 meses';
+        if(meses <= 3) return 'Até 3 meses';
+        if(meses <= 6) return '3 a 6 meses';
+        return 'Mais de 6 meses';
+      }
+      if(/sem (muita )?(pressa|urgencia)|nao (tenho|ha) (pressa|urgencia)|nao e urgente/.test(t)) return 'Mais de 6 meses';
+      if(/rapid|urgen|\bja\b|imediat|quanto antes|o antes possivel|breve|agora|asap/.test(t)) return 'O mais rápido possível';
+      return 'Por classificar';
+    }
+
     let passo = 1;
     let aEnviar = false;
     const A = {};
@@ -651,8 +689,8 @@
       }
 
       if(n === 3){
-        if(!document.getElementById('motivo').value) falha('fieldMotivo');
-        if(!document.getElementById('prazo').value) falha('fieldPrazo');
+        if(!motivoValido(document.getElementById('motivo').value)) falha('fieldMotivo');
+        if(!prazoValido(document.getElementById('prazo').value)) falha('fieldPrazo');
         if(!document.getElementById('mercado').value) falha('fieldMercado');
       }
 
@@ -684,8 +722,8 @@
       A.localizacao = document.getElementById('localizacao').value.trim();
       A.acordo = document.getElementById('acordo').value;
       A.docs = [...document.querySelectorAll('input[name="docs"]:checked')].map(x => x.value);
-      A.motivo = document.getElementById('motivo').value;
-      A.prazo = document.getElementById('prazo').value;
+      A.motivo = document.getElementById('motivo').value.trim();
+      A.prazo = document.getElementById('prazo').value.trim();
       A.jaNoMercado = document.getElementById('mercado').value;
       A.nome = document.getElementById('nome').value.trim();
       A.tel = document.getElementById('tel').value.trim();
@@ -732,6 +770,8 @@
     }
 
     function diagnosticar(){
+      const motivoLido = categoriaMotivo(A.motivo);
+      const prazoLido = categoriaPrazo(A.prazo);
       const nenhum = A.docs.includes('Nenhum destes / não sei');
       const emFalta = nenhum ? [...TODOS_DOCS] : TODOS_DOCS.filter(d => !A.docs.includes(d));
 
@@ -745,13 +785,13 @@
       if(A.acordo === 'Sim, está tudo acordado') acordo -= 5;
       if(A.acordo === 'Ainda não há acordo entre todos') acordo -= 45;
       if(A.acordo === 'Não sei / ainda não falámos') acordo -= 25;
-      if(A.motivo === 'Recebi uma herança') acordo -= 10;
+      if(motivoLido === 'Recebi uma herança') acordo -= 10;
 
       let prontidao = 70;
-      if(A.prazo === 'O mais rápido possível') prontidao += 15;
-      if(A.prazo === 'Até 3 meses') prontidao += 10;
-      if(A.prazo === '3 a 6 meses') prontidao += 5;
-      if(A.prazo === 'Estou só a explorar a ideia') prontidao -= 15;
+      if(prazoLido === 'O mais rápido possível') prontidao += 15;
+      if(prazoLido === 'Até 3 meses') prontidao += 10;
+      if(prazoLido === '3 a 6 meses') prontidao += 5;
+      if(prazoLido === 'Estou só a explorar a ideia') prontidao -= 15;
 
       if(A.jaNoMercado === 'Não, ainda não') prontidao += 5;
       if(A.jaNoMercado === 'Sim, com agência sem exclusivo') prontidao -= 5;
@@ -784,7 +824,7 @@
       if(A.jaNoMercado === 'Sim, com agência em exclusivo'){
         travoes.push({peso:90,titulo:'Existe um contrato de exclusividade ativo',texto:'Antes de qualquer mudança de estratégia, confirme as condições e o prazo do contrato atual.'});
       }
-      if(A.motivo === 'Recebi uma herança'){
+      if(motivoLido === 'Recebi uma herança'){
         travoes.push({peso:80,titulo:'Imóvel proveniente de herança',texto:'Partilhas e habilitação de herdeiros podem exigir preparação documental adicional antes da escritura.'});
       }
       if(emFalta.length >= 3){
